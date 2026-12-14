@@ -76,6 +76,8 @@ let cancel _switch () =
   begin match res with
     | Ok () -> Alcotest.fail "Should have failed!"
     | Error `Msg m when Astring.String.is_prefix ~affix:"Command \"sleep\" \"120\" failed with signal" m -> ()
+    (* On Windows, Lwt_process terminates with TerminateProcess(handle, 1), which looks like a normal exit. *)
+    | Error `Msg "Command \"sleep\" \"120\" exited with status 1" when Sys.win32 -> ()
     | Error `Msg m -> Alcotest.failf "Expected signal error, not %S" m
   end;
   let path = Job.log_path (Job.id job) |> Stdlib.Result.get_ok in

@@ -138,8 +138,18 @@ let exec ?cwd ?(stdin="") ?(pp_cmd = pp_cmd) ?pp_error_command ?env ~cancellable
   let pp_error_command = Option.value pp_error_command ~default:(pp_command pp_cmd cmd) in
   Log.info (fun f -> f "Exec: @[%a@]" pp_cmd cmd);
   Job.log job "Exec: @[%a@]" pp_cmd cmd;
-  let proc = Lwt_process.open_process ?cwd ?env ~stderr:(`FD_copy Unix.stdout) cmd in
-  let copy_thread = copy_to_log ~job proc#stdout in
+  (* Send stdout and stderr to the same pipe. We can't use [~stderr:(`FD_copy Unix.stdout)]
+     because on Windows that refers to our own stdout, not the child's. *)
+  let output_r, output_w = Lwt_unix.pipe_in ~cloexec:true () in
+  let proc =
+    try Lwt_process.open_process_out ?cwd ?env ~stdout:(`FD_copy output_w) ~stderr:(`FD_move output_w) cmd
+    with ex ->
+      Unix.close output_w;
+      Lwt.async (fun () -> Lwt_unix.close output_r);
+      raise ex
+  in
+  let output = Lwt_io.of_fd ~mode:Lwt_io.input output_r in
+  let copy_thread = Lwt.finalize (fun () -> copy_to_log ~job output) (fun () -> Lwt_io.close output) in
   add_shutdown_hooks ~cancellable ~job ~cmd proc >>= fun () ->
   send_to proc#stdin stdin >>= fun stdin_result ->
   copy_thread >>= fun () -> (* Ensure all data has been copied before returning *)

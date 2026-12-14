@@ -42,7 +42,7 @@ let write t msg =
   match t.path with
   | None -> Log.err (fun f -> f "Job.write(%s, %S) called on closed job" t.id msg)
   | Some path ->
-    let ch = open_out_gen [Open_wronly; Open_append] 0o600 (Fpath.to_string path) in
+    let ch = open_out_gen [Open_wronly; Open_append; Open_binary] 0o600 (Fpath.to_string path) in
     Fun.protect ~finally:(fun () -> close_out ch) (fun () ->
       output_string ch msg;
       flush ch;
